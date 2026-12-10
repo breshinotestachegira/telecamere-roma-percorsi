@@ -7,10 +7,12 @@
   <meta name="theme-color" content="#18283d">
   <title>Telecamere fisse · Roma</title>
   <link rel="stylesheet" href="vendor/leaflet.css">
-  <link rel="stylesheet" href="mappa.css">
+  <link rel="stylesheet" href="mappa.css?v=2">
   <script defer src="vendor/leaflet.js"></script>
   <script defer src="catalogo.js"></script>
-  <script defer src="mappa.js"></script>
+  <script defer src="ztl-geometrie.js"></script>
+  <script defer src="ztl.js"></script>
+  <script defer src="mappa.js?v=2"></script>
 </head>
 <body>
   <header class="top">
@@ -39,11 +41,13 @@
           <a class="muted" href="https://osmand.net/docs/user/navigation/setup/gpx-navigation/" target="_blank" rel="noopener">Come aprire il GPX in OsmAnd</a>
         </div>
         <details id="instructions" hidden><summary>Indicazioni</summary><ol id="maneuvers"></ol></details>
-        <p id="map-link-note" class="muted" hidden><a id="map-link" target="_blank" rel="noopener">Apri destinazione in Google Maps</a><br>Google ricalcola il tragitto secondo le sue impostazioni.</p>
       </section>
       <section class="panel" aria-labelledby="pick-title">
-        <div class="section-title"><h2 id="pick-title">Da evitare</h2><button id="clear-avoids" type="button" class="quiet" disabled>Svuota</button></div>
-        <div id="avoid-list"><p class="muted">Apri una postazione per escludere l’area circostante dal percorso.</p></div>
+        <div class="section-title"><h2 id="pick-title">Esclusioni automatiche</h2><span class="count">Attive</span></div>
+        <p id="avoid-summary" class="muted"></p>
+        <p id="ztl-summary" class="muted"></p>
+        <label class="planned-control" for="green-access"><input type="checkbox" id="green-access"> La mia auto può circolare in Fascia Verde</label>
+        <p class="muted">Per impostazione iniziale la Fascia Verde viene evitata quando la limitazione è in vigore. <a href="https://romamobilita.it/muoversi-a-roma/ztl-fascia-verde/" target="_blank" rel="noopener">Controlla se puoi circolare</a></p>
       </section>
       <section class="panel" aria-labelledby="layer-title">
         <div class="section-title"><h2 id="layer-title">Postazioni</h2><span id="count" class="count"></span></div>
@@ -63,9 +67,10 @@
       <details class="panel information">
         <summary>Fonti, data e limiti</summary>
         <p id="catalog-meta"></p>
-        <p>Per le ZTL osserva orari, segnaletica e permessi. Le esclusioni riguardano l’intera area evidenziata, anche se il controllo riguarda un solo senso. Solo le postazioni con esercizio attestato si possono aggiungere alle esclusioni. La copertura fuori Roma è parziale.</p>
+        <p>I filtri cambiano cosa vedi sulla mappa. Il percorso evita comunque tutte le postazioni censite e le ZTL in vigore durante il viaggio stimato. Gli impianti annunciati restano informativi. La copertura fuori Roma è parziale.</p>
+        <p>Per variazioni straordinarie e permessi fai riferimento alla segnaletica e agli <a href="https://romamobilita.it/muoversi-a-roma/ztl-in-centro/" target="_blank" rel="noopener">orari ufficiali delle ZTL</a>.</p>
         <p>La mappa non certifica controlli RCA automatici per singola postazione. Un accertamento del passaggio con il rosso può comunque portare a una verifica successiva della copertura assicurativa.</p>
-        <p>Al calcolo, le coordinate di partenza e arrivo vengono inviate al servizio di routing Valhalla di FOSSGIS. Le scelte di esclusione restano salvate in questo browser.</p>
+        <p>Al calcolo, le coordinate di partenza e arrivo vengono inviate al servizio di routing Valhalla di FOSSGIS. L’impostazione Fascia Verde resta in questo browser.</p>
         <p><a href="https://romamobilita.it/sistemi-e-tecnologie/open-data/" target="_blank" rel="noopener">Open data di Roma Mobilità</a> · <a href="https://velox.mit.gov.it/dispositivi" target="_blank" rel="noopener">Censimento MIT</a> · <a href="https://valhalla.openstreetmap.de/" target="_blank" rel="noopener">Valhalla</a></p>
         <p><a href="Telecamere_Roma_Google_My_Maps.csv" download>Scarica il livello per Google My Maps</a></p>
       </details>
