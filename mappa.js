@@ -66,7 +66,7 @@ function popupFor(item) {
   source.rel = 'noopener';
   popup.append(source);
   const message = item.state === 'planned' ? 'Impianto in progetto. Il divieto stradale può già essere in vigore.' :
-    item.type === 'ztl' ? 'L’esclusione segue gli orari della zona.' : 'Area esclusa automaticamente dai percorsi.';
+    item.type === 'ztl' ? 'L’esclusione segue gli orari della zona.' : 'La mappa cerca di evitare questa postazione e la segnala se il percorso le passa vicino.';
   popup.append(element('p', message, 'muted'));
   return popup;
 }
@@ -633,7 +633,7 @@ get('area').onchange = render;
 get('show-plans').onchange = render;
 controls.route.onclick = calculate;
 get('catalog-meta').textContent = `Fonti ricontrollate il ${displayDate(catalog.checkedAt)}. Censimento GIS di base modificato il ${displayDate(catalog.inventoryEdited)}. Il MIT elenca ${catalog.mit.records} dispositivi di Roma Capitale senza fornire coordinate utilizzabili per ogni record.`;
-get('avoid-summary').textContent = `${fixedItems.length} postazioni escluse dai percorsi. Le ZTL seguono l’orario di Roma. I progetti restano visibili a richiesta.`;
+get('avoid-summary').textContent = `${fixedItems.length} postazioni da evitare in via prioritaria. Le ZTL seguono l’orario di Roma. I progetti restano visibili a richiesta.`;
 render();
 refreshZtlSummary();
 setInterval(refreshZtlSummary, 60000);
