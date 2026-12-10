@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#18283d">
+  <title>Telecamere fisse · Roma</title>
+  <link rel="stylesheet" href="vendor/leaflet.css">
+  <link rel="stylesheet" href="mappa.css">
+  <script defer src="vendor/leaflet.js"></script>
+  <script defer src="catalogo.js"></script>
+  <script defer src="mappa.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div><h1>Telecamere fisse</h1><p>Roma e area metropolitana</p></div>
+    <button id="reset-view" type="button">Inquadra Roma</button>
+  </header>
+  <main>
+    <div id="map" aria-label="Mappa delle postazioni a Roma"></div>
+    <aside>
+      <section class="panel" aria-labelledby="route-title">
+        <h2 id="route-title">Percorso in auto</h2>
+        <div class="pickers">
+          <button type="button" data-pick="0" aria-pressed="false"><span class="letter">A</span> Partenza</button>
+          <button type="button" data-pick="1" aria-pressed="false"><span class="letter">B</span> Arrivo</button>
+        </div>
+        <button id="use-position" type="button">Usa la mia posizione come partenza</button>
+        <p id="picking" class="muted">Scegli i due punti toccando la mappa.</p>
+        <div class="route-buttons">
+          <button id="route" class="primary" disabled>Calcola percorso</button>
+          <button id="clear-route" type="button">Azzera</button>
+        </div>
+        <p id="route-status" role="status" aria-live="polite"></p>
+        <div id="route-navigation" hidden>
+          <button id="share-track" class="primary" type="button">Apri o scarica il percorso GPX</button>
+          <p class="muted">Apri la traccia in OsmAnd, scegli Auto e avvia Segui traccia. Le esclusioni valgono sulla traccia verificata. Se te ne allontani, ricalcola qui prima di ripartire.</p>
+          <a class="muted" href="https://osmand.net/docs/user/navigation/setup/gpx-navigation/" target="_blank" rel="noopener">Come aprire il GPX in OsmAnd</a>
+        </div>
+        <details id="instructions" hidden><summary>Indicazioni</summary><ol id="maneuvers"></ol></details>
+        <p id="map-link-note" class="muted" hidden><a id="map-link" target="_blank" rel="noopener">Apri destinazione in Google Maps</a><br>Google ricalcola il tragitto secondo le sue impostazioni.</p>
+      </section>
+      <section class="panel" aria-labelledby="pick-title">
+        <div class="section-title"><h2 id="pick-title">Da evitare</h2><button id="clear-avoids" type="button" class="quiet" disabled>Svuota</button></div>
+        <div id="avoid-list"><p class="muted">Apri una postazione per escludere l’area circostante dal percorso.</p></div>
+      </section>
+      <section class="panel" aria-labelledby="layer-title">
+        <div class="section-title"><h2 id="layer-title">Postazioni</h2><span id="count" class="count"></span></div>
+        <label class="search-label" for="search">Cerca via, incrocio o codice</label>
+        <input id="search" type="search" autocomplete="off" placeholder="Es. Quinto Publicio">
+        <label class="planned-control" for="area">Zona
+          <select id="area">
+            <option value="all">Tutte</option>
+            <option value="rome">Roma Capitale</option>
+            <option value="metro">Altri comuni metropolitani</option>
+          </select>
+        </label>
+        <div id="categories" class="categories"></div>
+        <label class="planned-control"><input type="checkbox" id="show-plans"> Includi annunci e progetti</label>
+        <ul id="locations" aria-label="Postazioni corrispondenti"></ul>
+      </section>
+      <details class="panel information">
+        <summary>Fonti, data e limiti</summary>
+        <p id="catalog-meta"></p>
+        <p>Per le ZTL osserva orari, segnaletica e permessi. Le esclusioni riguardano l’intera area evidenziata, anche se il controllo riguarda un solo senso. Solo le postazioni con esercizio attestato si possono aggiungere alle esclusioni. La copertura fuori Roma è parziale.</p>
+        <p>La mappa non certifica controlli RCA automatici per singola postazione. Un accertamento del passaggio con il rosso può comunque portare a una verifica successiva della copertura assicurativa.</p>
+        <p>Al calcolo, le coordinate di partenza e arrivo vengono inviate al servizio di routing Valhalla di FOSSGIS. Le scelte di esclusione restano salvate in questo browser.</p>
+        <p><a href="https://romamobilita.it/sistemi-e-tecnologie/open-data/" target="_blank" rel="noopener">Open data di Roma Mobilità</a> · <a href="https://velox.mit.gov.it/dispositivi" target="_blank" rel="noopener">Censimento MIT</a> · <a href="https://valhalla.openstreetmap.de/" target="_blank" rel="noopener">Valhalla</a></p>
+        <p><a href="Telecamere_Roma_Google_My_Maps.csv" download>Scarica il livello per Google My Maps</a></p>
+      </details>
+    </aside>
+  </main>
+  <noscript>Per usare la mappa serve abilitare JavaScript.</noscript>
+</body>
+</html>
