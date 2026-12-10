@@ -7,12 +7,12 @@
   <meta name="theme-color" content="#18283d">
   <title>Telecamere fisse · Roma</title>
   <link rel="stylesheet" href="vendor/leaflet.css">
-  <link rel="stylesheet" href="mappa.css?v=2">
+  <link rel="stylesheet" href="mappa.css?v=3">
   <script defer src="vendor/leaflet.js"></script>
   <script defer src="catalogo.js"></script>
   <script defer src="ztl-geometrie.js"></script>
   <script defer src="ztl.js"></script>
-  <script defer src="mappa.js?v=2"></script>
+  <script defer src="mappa.js?v=3"></script>
 </head>
 <body>
   <header class="top">
@@ -35,9 +35,10 @@
           <button id="clear-route" type="button">Azzera</button>
         </div>
         <p id="route-status" role="status" aria-live="polite"></p>
+        <details id="route-exceptions" hidden><summary>Postazioni sul percorso e punti raggiungibili</summary><ul id="exceptions-list"></ul></details>
         <div id="route-navigation" hidden>
           <button id="share-track" class="primary" type="button">Apri o scarica il percorso GPX</button>
-          <p class="muted">Apri la traccia in OsmAnd, scegli Auto e avvia Segui traccia. Le esclusioni valgono sulla traccia verificata. Se te ne allontani, ricalcola qui prima di ripartire.</p>
+          <p class="muted">Apri la traccia in OsmAnd, scegli Auto e avvia Segui traccia. Se te ne allontani, ricalcola qui prima di ripartire.</p>
           <a class="muted" href="https://osmand.net/docs/user/navigation/setup/gpx-navigation/" target="_blank" rel="noopener">Come aprire il GPX in OsmAnd</a>
         </div>
         <details id="instructions" hidden><summary>Indicazioni</summary><ol id="maneuvers"></ol></details>
@@ -67,7 +68,7 @@
       <details class="panel information">
         <summary>Fonti, data e limiti</summary>
         <p id="catalog-meta"></p>
-        <p>I filtri cambiano cosa vedi sulla mappa. Il percorso evita comunque tutte le postazioni censite e le ZTL in vigore durante il viaggio stimato. Gli impianti annunciati restano informativi. La copertura fuori Roma è parziale.</p>
+        <p>I filtri cambiano cosa vedi sulla mappa. Il calcolo cerca un percorso che eviti tutte le postazioni. Se trova solo un’alternativa che ne attraversa alcune, la mostra in arancione. Le ZTL in vigore durante il viaggio stimato restano escluse. Gli impianti annunciati restano informativi. La copertura fuori Roma è parziale.</p>
         <p>Per variazioni straordinarie e permessi fai riferimento alla segnaletica e agli <a href="https://romamobilita.it/muoversi-a-roma/ztl-in-centro/" target="_blank" rel="noopener">orari ufficiali delle ZTL</a>.</p>
         <p>La mappa non certifica controlli RCA automatici per singola postazione. Un accertamento del passaggio con il rosso può comunque portare a una verifica successiva della copertura assicurativa.</p>
         <p>Al calcolo, le coordinate di partenza e arrivo vengono inviate al servizio di routing Valhalla di FOSSGIS. L’impostazione Fascia Verde resta in questo browser.</p>

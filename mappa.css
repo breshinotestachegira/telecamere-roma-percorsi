@@ -30,6 +30,8 @@ aside{overflow:auto;padding:12px;display:grid;align-content:start;gap:10px}
 #route-status{padding:7px 9px;border-radius:6px;background:#edf4ff;font-size:.87rem}
 #route-status[data-level=error]{color:#8f2320;background:#fceeea}
 #route-status[data-level=ok]{color:#114f40;background:#e7f6ef}
+#route-status[data-level=warning]{color:#7b3b0a;background:#fff0d9}
+#exceptions-list{padding-left:20px;margin:.45rem 0 0;font-size:.86rem}
 #maneuvers{max-height:180px;overflow:auto;padding-left:23px;margin:.45rem 0 0;font-size:.85rem}
 .count{background:#e9eff7;padding:2px 8px;border-radius:12px;font-size:.76rem;color:#38506c;white-space:nowrap}
 .search-label{font-size:.8rem;color:var(--muted)}

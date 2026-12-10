@@ -32,7 +32,7 @@ const markerById = new Map();
 const enabled = new Set(Object.keys(categories));
 let choosing = null;
 let pending = null;
-let verifiedTrack = null;
+let currentTrack = null;
 let positionRequest = null;
 
 const greenAccess = get('green-access');
@@ -186,7 +186,9 @@ function areasFor(item) {
 
 const fixedItems = catalog.items.filter(item => item.state !== 'planned' &&
   (item.type !== 'ztl' || ['Fori Imperiali', 'Villa Borghese'].includes(item.group)));
-const fixedExclusions = fixedItems.map(item => ({id: item.id, name: item.name, areas: areasFor(item)}));
+const fixedExclusions = fixedItems.map(item => ({id: item.id, name: item.name, areas: areasFor(item), restricted: item.type === 'ztl'}));
+const restrictedAccess = fixedExclusions.filter(zone => zone.restricted);
+const cameraExclusions = fixedExclusions.filter(zone => !zone.restricted);
 const scheduledExclusions = globalThis.ROMA_ZONE.map(zone => ({
   ...zone, areas: zone.rings.map(ring => areaFor(ring)),
 }));
@@ -252,11 +254,19 @@ function crossingExclusions(geometry, exclusions) {
     geometry.some((point, index) => index > 0 && hitsArea(geometry[index - 1], point, area))));
 }
 
+function includesPoint(zone, point) {
+  return zone.areas.some(area => hitsArea(point, point, area));
+}
+
+function activeRestrictions(start, duration) {
+  return [...scheduleFor(start, duration), ...restrictedAccess];
+}
+
 function endpointMessage(zone, index) {
   const position = index ? 'L’arrivo è' : 'La partenza è';
   return zone.id === 'fascia-verde' ?
-    `${position} nella Fascia Verde in vigore. Sposta il punto o, se il veicolo può circolare, seleziona l’opzione Fascia Verde.` :
-    `${position} nell’area esclusa di ${zone.name}. Scegli un punto fuori dall’area.`;
+    `${position} nella Fascia Verde in vigore. Se il veicolo può circolare, seleziona l’opzione Fascia Verde e ricalcola.` :
+    `${position} in ${zone.name}, dove il transito risulta limitato per questo viaggio.`;
 }
 
 function routeStatus(message = '', level = '') {
@@ -269,8 +279,9 @@ function resetRoute() {
   pending = null;
   navigationLayer.clearLayers();
   controls.directions.hidden = true;
-  verifiedTrack = null;
+  currentTrack = null;
   get('route-navigation').hidden = true;
+  get('route-exceptions').hidden = true;
   controls.route.disabled = endpoints.some(p => !p);
   routeStatus();
 }
@@ -292,69 +303,234 @@ function placeEndpoint(index, point) {
   setPicking(index === 0 && !endpoints[1] ? 1 : null);
 }
 
-async function calculate() {
-  if (pending || endpoints.some(p => !p)) return;
-  const departure = Date.now();
-  const points = [...endpoints];
-  for (const [index, point] of points.entries()) {
-    const blocked = index === 0 ? [...scheduleFor(departure), ...fixedExclusions] : fixedExclusions;
-    const conflict = blocked.find(zone => zone.areas.some(area => hitsArea(point, point, area)));
-    if (conflict) {
-      routeStatus(endpointMessage(conflict, index), 'error');
-      return;
+async function requestTrips(points, polygons, cutoff, signal) {
+  const request = {
+    locations: points.map(([lat, lon]) => ({lat, lon, radius: cutoff, search_cutoff: cutoff})),
+    costing: 'auto', units: 'kilometers', language: 'it-IT', alternates: 2,
+  };
+  if (polygons.length) request.exclude_polygons = polygons;
+  const response = await fetch(routeAPI, {
+    method: 'POST', headers: {'Content-Type': 'application/json', 'X-Client-Id': 'roma-telecamere-uso-personale'},
+    signal, body: JSON.stringify(request),
+  });
+  if (response.status === 429) throw new Error('Motore di calcolo occupato. Riprova tra poco.');
+  if (response.status >= 500) throw new Error('Il motore di calcolo è temporaneamente indisponibile.');
+  const data = await response.json();
+  if (!response.ok) {
+    if ([170, 171, 172, 173, 440, 441, 442, 443].includes(data.error_code) || polygons.length) return [];
+    throw new Error('Il motore non ha potuto collegare partenza e arrivo alla rete stradale.');
+  }
+  return [data.trip, ...(data.alternates || []).map(alternate => alternate.trip)].filter(Boolean);
+}
+
+function metresBetween(a, b) {
+  return Math.hypot((a[0] - b[0]) * latM, (a[1] - b[1]) * lonM(a[0]));
+}
+
+function perimeter(ring) {
+  let total = 0;
+  for (let i = 1; i < ring.length; i++) {
+    const [lon, lat] = ring[i];
+    const [previousLon, previousLat] = ring[i - 1];
+    total += metresBetween([lat, lon], [previousLat, previousLon]);
+  }
+  return total;
+}
+
+function entryRings(area, geometry) {
+  const rings = [];
+  let entered = false;
+  for (let i = 1; i < geometry.length; i++) {
+    let a = geometry[i - 1], b = geometry[i];
+    const crossing = hitsArea(a, b, area);
+    if (crossing && !entered) {
+      // Individua l'ingresso sul segmento, anche se il grafo ha pochi vertici.
+      while (metresBetween(a, b) > 4) {
+        const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        if (hitsArea(a, mid, area)) b = mid;
+        else a = mid;
+      }
+      const [lat, lon] = b;
+      rings.push(exclusionRing({lat, lon, dy: 28 / latM, dx: 28 / lonM(lat)}));
+    }
+    entered = crossing;
+  }
+  return rings;
+}
+
+function routingPolygons(excluded, geometry) {
+  // Il servizio limita la somma dei perimetri. Controlliamo comunque i confini interi sulla traccia.
+  const polygons = [];
+  let remaining = 9600;
+  for (const area of excluded.flatMap(zone => zone.areas)) {
+    const size = perimeter(area.ring);
+    const options = size <= remaining ? [area.ring] : entryRings(area, geometry);
+    for (const ring of options) {
+      const cost = ring === area.ring ? size : perimeter(ring);
+      if (cost > remaining) break;
+      remaining -= cost;
+      polygons.push(ring);
     }
   }
+  return polygons;
+}
+
+function inspectTrip(trip, points, departure) {
+  if (!trip.summary || !Array.isArray(trip.legs) || trip.legs.some(leg => typeof leg.shape !== 'string')) return null;
+  const geometry = trip.legs.flatMap(leg => decodeShape(leg.shape));
+  const {time, length} = trip.summary;
+  if (geometry.length < 2 || !Number.isFinite(time) || time < 0 || !Number.isFinite(length)) return null;
+  const connected = [points[0], ...geometry, points[1]];
+  return {
+    trip, geometry, points, time,
+    restricted: crossingExclusions(connected, activeRestrictions(departure, time)),
+    cameras: crossingExclusions(connected, cameraExclusions),
+  };
+}
+
+function compareTrips(a, b) {
+  return a.restricted.length - b.restricted.length || a.cameras.length - b.cameras.length || a.time - b.time;
+}
+
+function displayTrip(route, original) {
+  const {trip, geometry, points, time, cameras} = route;
+  const adjusted = points.map((point, index) => metresBetween(point, original[index]));
+  const snapped = [geometry[0], geometry.at(-1)].map((point, index) => metresBetween(point, points[index]));
+  const amber = cameras.length || adjusted.some(Boolean);
+  const path = L.polyline(geometry, {color: amber ? '#ad590e' : '#2056ce', weight: 5, opacity: .94, interactive: false}).addTo(navigationLayer);
+  const notes = [];
+  for (const [index, distance] of adjusted.entries()) {
+    const side = index ? 'Arrivo' : 'Partenza';
+    const roadPoint = index ? geometry.at(-1) : geometry[0];
+    if (distance || snapped[index] > 45) {
+      const label = `${side} su strada accessibile`;
+      L.circleMarker(roadPoint, {radius: 7, color: '#ad590e', fillOpacity: .8}).bindTooltip(label).addTo(navigationLayer);
+      notes.push(`${label}, a circa ${Math.round(metresBetween(roadPoint, original[index]))} m in linea d’aria dal punto scelto.`);
+    }
+  }
+  const bounds = path.getBounds().extend(original[0]).extend(original[1]);
+  map.fitBounds(bounds, {padding: [28, 28], maxZoom: 16});
+  const km = trip.summary.length.toLocaleString('it-IT', {maximumFractionDigits: 1});
+  const minutes = Math.max(1, Math.round(time / 60));
+  const outcome = cameras.length ? `alternativa con ${cameras.length} ${cameras.length === 1 ? 'postazione lungo il tragitto' : 'postazioni lungo il tragitto'}` :
+    adjusted.some(Boolean) ? 'percorso fino a un punto accessibile' : 'verificato per tutte le esclusioni';
+  routeStatus(`${km} km · circa ${minutes} min · ${outcome}`, amber ? 'warning' : 'ok');
+  const details = get('route-exceptions');
+  get('exceptions-list').replaceChildren(...[...notes, ...cameras.map(zone => zone.name)].map(note => element('li', note)));
+  details.hidden = !notes.length && !cameras.length;
+  details.open = !details.hidden;
+  const directions = trip.legs.flatMap(leg => leg.maneuvers || []);
+  get('maneuvers').replaceChildren(...directions.map(step => element('li', step.instruction)));
+  controls.directions.hidden = !directions.length;
+  currentTrack = route;
+  get('route-navigation').hidden = false;
+}
+
+function nearbyEndpoint(route, index, blocked) {
+  const point = route.points[index];
+  if (!blocked.some(zone => includesPoint(zone, point))) return point;
+  const shape = index === 0 ? route.geometry : [...route.geometry].reverse();
+  let clear = 0;
+  for (let i = 1; i < shape.length; i++) {
+    const previous = shape[i - 1];
+    const candidate = shape[i];
+    if (blocked.some(zone => zone.areas.some(area => hitsArea(previous, candidate, area)))) {
+      clear = 0;
+      continue;
+    }
+    clear += metresBetween(previous, candidate);
+    if (clear >= 30 && metresBetween(candidate, point) <= 1500) return candidate;
+  }
+}
+
+async function calculate() {
+  if (pending || endpoints.some(point => !point)) return;
   resetRoute();
   const controller = new AbortController();
   pending = controller;
   controls.route.disabled = true;
-  routeStatus('Calcolo del percorso…');
-  const request = {locations: points.map(([lat, lon]) => ({lat, lon, radius: 40})), costing: 'auto', units: 'kilometers', language: 'it-IT'};
-  const blocked = new Map();
+  routeStatus('Cerco il percorso che evita più postazioni…');
+  const original = [...endpoints];
+  const departure = Date.now();
   const timer = setTimeout(() => controller.abort('timeout'), 30000);
+  let best = null, reference = null;
+  let calls = 0;
+  const tried = new Set();
+  async function search(points, exclusions, cutoff = 100, hint = best || reference) {
+    const polygons = routingPolygons(exclusions, hint?.geometry || []);
+    const key = JSON.stringify([points, cutoff, polygons]);
+    if (tried.has(key) || calls >= 8) return [];
+    tried.add(key);
+    calls++;
+    const trips = await requestTrips(points, polygons, cutoff, controller.signal);
+    if (pending !== controller) return [];
+    const routes = trips.map(trip => inspectTrip(trip, points, departure)).filter(Boolean).sort(compareTrips);
+    const available = routes.find(route => !route.restricted.length);
+    if (available && (!best || compareTrips(available, best) < 0)) best = available;
+    return routes;
+  }
   try {
-    let trip, geometry;
-    for (let attempt = 0; attempt < 6; attempt++) {
-      if (blocked.size) {
-        request.exclude_polygons = [...blocked.values()].flatMap(zone => zone.areas.map(area => area.ring));
-        routeStatus('Verifica delle deviazioni attorno a telecamere e ZTL…');
-      }
-      const reply = await fetch(routeAPI, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Client-Id': 'roma-telecamere-uso-personale'}, signal: controller.signal, body: JSON.stringify(request)});
-      const data = await reply.json();
-      if (pending !== controller) return;
-      if (!reply.ok) throw new Error(reply.status === 429 ? 'Motore di calcolo occupato. Riprova tra poco.' :
-        'Nessun percorso verificato per questi punti. Prova a spostare la partenza o l’arrivo.');
-      trip = data.trip;
-      geometry = trip.legs.flatMap(leg => decodeShape(leg.shape));
-      if (geometry.length < 2 || !Number.isFinite(trip.summary.time)) throw new Error('Il motore ha restituito un percorso incompleto.');
-      const timedZones = scheduleFor(departure, trip.summary.time);
-      const endConflict = timedZones.find(zone => zone.areas.some(area => hitsArea(points[1], points[1], area)));
-      if (endConflict) throw new Error(endpointMessage(endConflict, 1));
-      const conflicts = crossingExclusions([points[0], ...geometry, points[1]], [...timedZones, ...fixedExclusions]);
-      if (!conflicts.length) break;
-      if (attempt === 5 || conflicts.every(zone => blocked.has(zone.id))) {
-        throw new Error(`Nessuna deviazione verificata. Il percorso passa ancora per ${conflicts.slice(0, 2).map(zone => zone.name).join(' e ')}.`);
-      }
-      for (const zone of conflicts) blocked.set(zone.id, zone);
+    let candidates = await search(original, []);
+    if (!candidates.length) candidates = await search(original, [], 180);
+    reference = candidates[0];
+    const necessary = new Map();
+    for (let attempt = 0; !best && reference && attempt < 2; attempt++) {
+      if (original.some(point => reference.restricted.some(zone => includesPoint(zone, point)))) break;
+      for (const zone of reference.restricted) necessary.set(zone.id, zone);
+      candidates = await search(original, [...necessary.values()]);
+      if (!candidates.length) break;
+      reference = candidates[0];
     }
-    const path = L.polyline(geometry, {color: '#2056ce', weight: 5, opacity: .9, interactive: false}).addTo(navigationLayer);
-    map.fitBounds(path.getBounds(), {padding: [28, 28], maxZoom: 16});
-    const km = trip.summary.length.toLocaleString('it-IT', {maximumFractionDigits: 1});
-    const minutes = Math.max(1, Math.round(trip.summary.time / 60));
-    routeStatus(`${km} km · circa ${minutes} min · verificato per tutte le esclusioni`, 'ok');
-    const directions = trip.legs.flatMap(leg => leg.maneuvers || []);
-    get('maneuvers').replaceChildren(...directions.map(step => element('li', step.instruction)));
-    controls.directions.hidden = !directions.length;
-    verifiedTrack = {geometry, points, time: trip.summary.time};
-    get('route-navigation').hidden = false;
+    if (best?.cameras.length) {
+      routeStatus('Confronto le deviazioni e verifico le ZTL…');
+      const optional = new Map();
+      const preferred = best.cameras.filter(zone => !original.some(point => includesPoint(zone, point)));
+      for (let attempt = 0; best.cameras.length && attempt < 3; attempt++) {
+        const remaining = best.cameras.filter(zone => !original.some(point => includesPoint(zone, point)));
+        for (const zone of remaining) optional.set(zone.id, zone);
+        candidates = await search(original, [...necessary.values(), ...optional.values()]);
+        if (!candidates.length) break;
+        if (!best.cameras.length) break;
+        const newlyBlocked = candidates[0].restricted.filter(zone => !necessary.has(zone.id));
+        for (const zone of newlyBlocked) necessary.set(zone.id, zone);
+      }
+      if (best.cameras.length && preferred.length > 1) {
+        for (const camera of preferred.slice(0, 2)) {
+          await search(original, [...necessary.values(), camera]);
+          if (!best.cameras.length) break;
+        }
+      }
+    }
+    if (!best && reference) {
+      const blocked = activeRestrictions(departure, reference.time);
+      const nearby = original.map((_, index) => nearbyEndpoint(reference, index, blocked));
+      if (nearby.every(Boolean) && nearby.some((point, index) => point !== original[index]) && metresBetween(...nearby) > 25) {
+        routeStatus('Cerco un punto raggiungibile fuori dalla ZTL…');
+        const nearbyRoutes = await search(nearby, [], 70);
+        if (!best && nearbyRoutes.length) await search(nearby, nearbyRoutes[0].restricted, 70, nearbyRoutes[0]);
+      }
+    }
+    if (pending !== controller) return;
+    if (best) {
+      displayTrip(best, original);
+      return;
+    }
+    const blocked = activeRestrictions(departure, reference?.time || 0);
+    const startLimit = blocked.find(zone => includesPoint(zone, original[0]));
+    const endLimit = blocked.find(zone => includesPoint(zone, original[1]));
+    routeStatus(startLimit ? endpointMessage(startLimit, 0) : endLimit ? endpointMessage(endLimit, 1) :
+      reference ? 'Gli itinerari trovati attraversano un’area con divieto attivo. Prova un punto fuori dall’area.' :
+        'Nessuna strada carrabile collegata ai due punti. Prova a toccare una strada vicina.', 'error');
   } catch (error) {
     if (pending !== controller) return;
-    routeStatus(controller.signal.aborted ? 'Il calcolo non ha risposto in tempo. Riprova tra poco.' : error instanceof TypeError ? 'Collegamento al motore di calcolo non disponibile.' : error.message, 'error');
+    if (best) displayTrip(best, original);
+    else routeStatus(controller.signal.aborted ? 'Il calcolo non ha risposto in tempo. Riprova tra poco.' :
+      error instanceof TypeError ? 'Collegamento al motore di calcolo non disponibile.' : error.message, 'error');
   } finally {
     clearTimeout(timer);
     if (pending === controller) {
       pending = null;
-      controls.route.disabled = endpoints.some(p => !p);
+      controls.route.disabled = endpoints.some(point => !point);
     }
   }
 }
@@ -369,17 +545,18 @@ function downloadTrack(file) {
 }
 
 get('share-track').onclick = async () => {
-  if (!verifiedTrack) return;
-  const {geometry, points: endpoints, time} = verifiedTrack;
-  const changes = crossingExclusions([endpoints[0], ...geometry, endpoints[1]], scheduleFor(Date.now(), time));
+  if (!currentTrack) return;
+  const {geometry, points: endpoints, time, cameras} = currentTrack;
+  const changes = crossingExclusions([endpoints[0], ...geometry, endpoints[1]], activeRestrictions(Date.now(), time));
   if (changes.length) {
     resetRoute();
     routeStatus('Gli orari ZTL sono cambiati. Ricalcola il percorso prima di aprirlo.', 'error');
     return;
   }
   const points = geometry.map(([lat, lon]) => `<trkpt lat="${lat.toFixed(6)}" lon="${lon.toFixed(6)}"/>`).join('\n');
-  const gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Telecamere fisse Roma" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Percorso Roma</name><trkseg>\n${points}\n</trkseg></trk></gpx>\n`;
-  const file = new File([gpx], 'percorso-roma.gpx', {type: 'application/gpx+xml'});
+  const name = cameras.length ? 'Alternativa Roma con postazioni' : 'Percorso Roma';
+  const gpx = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Telecamere fisse Roma" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${name}</name><trkseg>\n${points}\n</trkseg></trk></gpx>\n`;
+  const file = new File([gpx], cameras.length ? 'percorso-roma-con-postazioni.gpx' : 'percorso-roma.gpx', {type: 'application/gpx+xml'});
   if (navigator.canShare?.({files: [file]})) {
     try {
       await navigator.share({files: [file]});
